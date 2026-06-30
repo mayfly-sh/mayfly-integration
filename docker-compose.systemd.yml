@@ -1,0 +1,40 @@
+# Mayfly local integration environment — systemd FIDELITY override (ADR-0014 §6).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.systemd.yml up -d
+#
+# This override boots a REAL systemd as PID 1 inside managed-host and installs
+# the real hardened units via the repos' deploy/install.sh, so the actual sandbox
+# (ProtectSystem, SystemCallFilter, RestrictAddressFamilies, IPAddressDeny) and a
+# real `systemctl reload` are exercised. It validates the 009A/009B deferrals and
+# is the lane that ultimately closes D-010.
+#
+# CAVEAT: systemd-in-container needs elevated privileges (cgroup access +
+# CAP_SYS_ADMIN). It is the explicitly higher-privilege, opt-in profile and may
+# require a Linux engine/CI host (cgroup v2). The CI profile (default compose
+# file alone) remains the canonical, low-privilege, deterministic path.
+
+services:
+  managed-host:
+    build:
+      dockerfile: mayfly-integration/docker/managed-host/Dockerfile.systemd
+    # PID 1 is the init wrapper (captures runtime env) which execs systemd, which
+    # starts mayfly-provision -> mayfly-helper -> mayfly-agent (+ ssh).
+    # cgroup + the namespaces systemd needs.
+    cgroup: host
+    cap_add:
+      # SYS_ADMIN: systemd needs it to set up the per-unit mount namespaces
+      #   (ProtectSystem, PrivateTmp, PrivateDevices, ProtectHome, …).
+      # SETPCAP:   systemd (PID 1) needs it to DROP the capability bounding set
+      #   for the agent unit (CapabilityBoundingSet=). On a real Linux host PID 1
+      #   holds CAP_SETPCAP intrinsically; in a container it must be granted, or
+      #   the agent fails to start with status=218/CAPABILITIES. This is a host
+      #   privilege for the test sandbox only — the hardened UNITS are unchanged.
+      - SYS_ADMIN
+      - SETPCAP
+    tmpfs:
+      - /run
+      - /run/lock
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    stop_signal: SIGRTMIN+3

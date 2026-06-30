@@ -1,0 +1,29 @@
+# compatibility/versions.lock — the validated crate revisions for this integration build.
+#
+# This file is the machine-readable pin of "which exact crate revisions were
+# proven to work together end-to-end by this version of mayfly-integration".
+# It is `KEY=VALUE` so it is sourceable by shell and parsed by scripts/workspace.sh
+# (which uses MAYFLY_*_REF as the default git refs in CI mode; override via env).
+#
+# Update protocol: a green platform CI run (integration + systemd + security +
+# musl) regenerates this with the resolved HEAD SHAs (workspace.sh prints them),
+# and the result is recorded as a row in compatibility/matrix.md. Until the crates
+# cut tagged releases, these are `main` SHAs (today's implicit behaviour, made
+# explicit). See ADR-0026 "Version compatibility strategy".
+
+# This environment's own semver (independent of the crates).
+INTEGRATION_VERSION=0.1.0
+
+# The single shared wire/IPC protocol version the crates speak (contracts/*,
+# golden vectors — ADR-0013). The real cross-crate compatibility invariant.
+PROTOCOL_VERSION=1
+
+# Validated crate revisions (git SHAs on `main`, captured 2026-07-01).
+MAYFLY_SERVER_REF=411e555b465197bb6d7eff2926404a8b853a71f4
+MAYFLY_AGENT_REF=14d70f0e7434a2a667e8c4ebd41028ccfef962ca
+MAYFLY_HELPER_REF=2a8cd91f8a110458cc5aa736342b5b83a6f12faf
+# mayfly-cli is not exercised by the harness today; pinned for a complete workspace.
+MAYFLY_CLI_REF=839050622d60962f4a12c2420ae326440eabefb6
+
+# Golden-vector provenance (canonical lives in the shared brain, .cursor/contracts/golden).
+GOLDEN_VECTORS_SOURCE=.cursor/contracts/golden

@@ -1,0 +1,266 @@
+# mayfly-integration — canonical PLATFORM CI pipeline (milestone 014A, ADR-0026).
+#
+# This repository owns the platform "outer loop": it reconstitutes the
+# superproject (this repo + the sibling crate repos at the refs pinned in
+# compatibility/versions.lock), then runs every cross-repository gate against the
+# assembled system:
+#   • cross-repository builds (fmt/clippy/test/build + golden vectors per crate)
+#   • Docker builds + Compose validation
+#   • the integration suite (CI profile, 11 phases: infra + e2e + failure injection)
+#   • systemd-fidelity + installer validation
+#   • production-readiness security checks
+#   • the musl static-Linux release matrix
+#   • release compatibility verification (resolved refs vs. versions.lock)
+#
+# Dependency direction is ONE-WAY: integration consumes the crates; no crate
+# depends on integration. Sibling repos are cloned at build time (no library
+# import). URLs/refs are configurable via env (defaults: github.com/mayfly-sh +
+# the pins in compatibility/versions.lock). See docs/running-ci.md.
+#
+# The per-crate INNER loop (fast, Docker-free fmt/clippy/test) is intended to live
+# in each crate repo's own .github/ (ADR-0026 "CI responsibilities"); this
+# pipeline is the assembled-system gate.
+name: mayfly-integration-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Nightly drift run: rebuild against the pinned refs to catch base-image /
+    # silent cross-repo drift independent of PR cadence (ADR-0026 §drift).
+    - cron: "0 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-D warnings"
+  # Where the sibling crate repos are cloned from (override to point at forks/SSH).
+  MAYFLY_GIT_BASE: https://github.com/mayfly-sh
+
+jobs:
+  # ---- cross-repository builds: per-crate static + unit gates -----------------
+  cross-repo-build:
+    name: build+test (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [mayfly-server, mayfly-agent, mayfly-helper]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ../${{ matrix.crate }}
+      - name: assemble superproject (clone pinned siblings)
+        run: ./scripts/workspace.sh ci
+      - name: fmt + clippy + test + build (release)
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/../${{ matrix.crate }}"
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+          cargo build --release --locked
+      - name: golden vectors (server/agent)
+        if: ${{ matrix.crate == 'mayfly-server' || matrix.crate == 'mayfly-agent' }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/../${{ matrix.crate }}"
+          cargo test --locked golden_vectors
+
+  # ---- optional cross-repo protocol parity (needs the shared brain) -----------
+  # The canonical golden vectors live in the shared brain (.cursor), which is not
+  # part of this repo. Set MAYFLY_BRAIN_REPO (repo URL) to clone it and run the
+  # byte-parity check; otherwise this is a no-op (parity is also enforced by the
+  # per-crate golden_vectors tests above + each crate's own CI).
+  golden-parity:
+    name: golden-vector parity (optional)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: assemble superproject
+        run: ./scripts/workspace.sh ci
+      - name: vendored-vector parity (canonical == both repos)
+        env:
+          MAYFLY_BRAIN_REPO: ${{ vars.MAYFLY_BRAIN_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MAYFLY_BRAIN_REPO:-}" ]; then
+            echo "MAYFLY_BRAIN_REPO not set — skipping cross-repo parity (the shared brain is not a repo here; see R-INT-7/ADR-0026)."
+            exit 0
+          fi
+          git clone --depth 1 "$MAYFLY_BRAIN_REPO" "$GITHUB_WORKSPACE/../.cursor-brain"
+          bash "$GITHUB_WORKSPACE/../.cursor-brain/contracts/golden/verify-parity.sh"
+
+  # ---- production-readiness security checks -----------------------------------
+  security-checks:
+    name: security checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: assemble superproject
+        run: ./scripts/workspace.sh ci
+      - name: build shipped binaries (release)
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path "$GITHUB_WORKSPACE/../mayfly-agent/Cargo.toml"
+          cargo build --release --locked --manifest-path "$GITHUB_WORKSPACE/../mayfly-helper/Cargo.toml"
+      - name: no test hooks / insecure defaults in shipped artifacts
+        run: ./tests/security-checks.sh
+
+  # ---- Docker integration suite (CI profile): infra + e2e + failures ---------
+  integration:
+    name: integration (CI profile)
+    needs: [cross-repo-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: assemble superproject (clone pinned siblings)
+        run: ./scripts/workspace.sh ci
+      - name: bootstrap (.env from .env.example; sync build context; digest-pinned bases)
+        run: ./scripts/bootstrap.sh
+      - name: run CI suite (11 phases — 010B infra + 010C e2e + 010D failures)
+        run: ./tests/run.sh
+      - name: collect artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-ci-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+
+  # ---- systemd fidelity profile: real PID-1 systemd + installer validation ---
+  systemd:
+    name: systemd fidelity + install
+    needs: [cross-repo-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: assemble superproject (clone pinned siblings)
+        run: ./scripts/workspace.sh ci
+      - name: run systemd suites (010E: systemd 71 + install 28)
+        run: ./tests/run-systemd.sh
+      - name: collect artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-systemd-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+
+  # ---- Compose validation (fast, no stack) -----------------------------------
+  compose-validate:
+    name: compose config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap (.env + build-context sync; no siblings required)
+        run: ./scripts/bootstrap.sh
+      - name: validate CI + systemd compose configs
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.systemd.yml config -q
+
+  # ---- musl static Linux release matrix --------------------------------------
+  musl:
+    name: musl (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-musl, aarch64-unknown-linux-musl]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+      - name: assemble superproject
+        run: ./scripts/workspace.sh ci
+      - name: build agent + helper (static musl)
+        run: |
+          set -euo pipefail
+          cross build --release --locked --target ${{ matrix.target }} --manifest-path "$GITHUB_WORKSPACE/../mayfly-agent/Cargo.toml"
+          cross build --release --locked --target ${{ matrix.target }} --manifest-path "$GITHUB_WORKSPACE/../mayfly-helper/Cargo.toml"
+      - name: assert binaries are statically linked
+        run: |
+          set -euo pipefail
+          for b in "$GITHUB_WORKSPACE/../mayfly-agent/target/${{ matrix.target }}/release/mayfly-agent" \
+                   "$GITHUB_WORKSPACE/../mayfly-helper/target/${{ matrix.target }}/release/mayfly-helper"; do
+            file "$b"
+            file "$b" | grep -q 'statically linked' || { echo "NOT static: $b"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mayfly-${{ matrix.target }}
+          path: |
+            ../mayfly-agent/target/${{ matrix.target }}/release/mayfly-agent
+            ../mayfly-helper/target/${{ matrix.target }}/release/mayfly-helper
+          if-no-files-found: error
+
+  # ---- release compatibility verification ------------------------------------
+  # Confirms the refs CI actually assembled match the pins in versions.lock, so a
+  # green run on `main` corresponds to a reviewed, recorded combination.
+  compatibility:
+    name: compatibility (versions.lock)
+    needs: [integration, systemd, security-checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: assemble superproject + print resolved revisions
+        run: ./scripts/workspace.sh ci
+      - name: verify resolved SHAs match versions.lock
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          . compatibility/versions.lock
+          fail=0
+          check() { # check <crate> <expected-ref>
+            local got; got="$(git -C "$GITHUB_WORKSPACE/../$1" rev-parse HEAD)"
+            case "$got" in
+              "$2"*) echo "  OK   $1 @ $got" ;;
+              *) echo "  DRIFT $1: assembled $got != versions.lock $2"; fail=1 ;;
+            esac
+          }
+          check mayfly-server "$MAYFLY_SERVER_REF"
+          check mayfly-agent  "$MAYFLY_AGENT_REF"
+          check mayfly-helper "$MAYFLY_HELPER_REF"
+          # On the nightly drift run, refs may legitimately advance: warn only.
+          if [ "$fail" = 1 ] && [ "${GITHUB_EVENT_NAME}" != "schedule" ]; then
+            echo "versions.lock is out of date — refresh it from the resolved SHAs."; exit 1
+          fi
+          echo "compatibility check complete (event=${GITHUB_EVENT_NAME})"
+
+  # ---- single required status: everything must be green ----------------------
+  ci-complete:
+    name: ci-complete
+    if: always()
+    needs: [cross-repo-build, golden-parity, security-checks, integration, systemd, compose-validate, musl, compatibility]
+    runs-on: ubuntu-latest
+    steps:
+      - name: fail if any upstream job failed
+        run: |
+          echo "results: ${{ join(needs.*.result, ', ') }}"
+          for r in ${{ join(needs.*.result, ' ') }}; do
+            if [ "$r" != "success" ]; then echo "a required job did not succeed"; exit 1; fi
+          done
+          echo "all required jobs succeeded"

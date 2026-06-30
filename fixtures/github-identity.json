@@ -1,0 +1,15 @@
+{
+  "access_token": "gho_integration_test_token_0123456789",
+  "user": {
+    "login": "integration-bot",
+    "id": 424242,
+    "name": "Mayfly Integration Bot",
+    "email": "integration-bot@example.invalid"
+  },
+  "orgs": [
+    { "login": "mayfly-test", "id": 1001 }
+  ],
+  "teams": [
+    { "slug": "integration", "organization": { "login": "mayfly-test" } }
+  ]
+}

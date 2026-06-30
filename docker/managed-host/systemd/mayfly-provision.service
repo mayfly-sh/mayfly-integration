@@ -1,0 +1,18 @@
+[Unit]
+Description=Mayfly integration provisioning (idempotent fs layout for the host)
+Documentation=ADR-0014
+# Provision must run before the helper binds its socket and before the agent.
+Before=mayfly-helper.service mayfly-agent.service
+After=network.target
+ConditionPathExists=/usr/local/bin/provision-host.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The integration env vars are baked into the image as a drop-in (see
+# 10-integration-env.conf) so deterministic config.toml + token file are rendered.
+EnvironmentFile=-/etc/mayfly-agent/integration-provision.env
+ExecStart=/usr/local/bin/provision-host.sh
+
+[Install]
+WantedBy=multi-user.target

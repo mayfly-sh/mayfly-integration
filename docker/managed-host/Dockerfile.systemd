@@ -1,0 +1,63 @@
+# managed-host image (systemd FIDELITY profile, ADR-0014 §6): real PID-1 systemd
+# running the REAL hardened units. Higher privilege; opt-in. Build context = repo root.
+# Base images are digest-pinned for reproducibility (010F, R-INT-2).
+ARG RUST_IMAGE=rust:1-bookworm@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc
+# systemd needs a full (non-slim) base; pinned to the same digest as the CI bases' bookworm.
+ARG DEBIAN_SYSTEMD_IMAGE=debian:bookworm@sha256:30482e873082e906a4908c10529180aefb6f77620aea7404b909829fadc5d168
+
+# --- builder ------------------------------------------------------------------
+FROM ${RUST_IMAGE} AS builder
+WORKDIR /src
+COPY mayfly-agent /src/mayfly-agent
+COPY mayfly-helper /src/mayfly-helper
+RUN cargo build --release --locked --manifest-path mayfly-agent/Cargo.toml --bin mayfly-agent \
+ && cargo build --release --locked --manifest-path mayfly-helper/Cargo.toml --bin mayfly-helper \
+ && strip mayfly-agent/target/release/mayfly-agent mayfly-helper/target/release/mayfly-helper || true
+
+# --- runtime (systemd) --------------------------------------------------------
+FROM ${DEBIAN_SYSTEMD_IMAGE}
+ENV container=docker DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      systemd systemd-sysv openssh-server ca-certificates python3 procps util-linux \
+ && rm -rf /var/lib/apt/lists/* \
+ # Trim units that are noisy/irrelevant in a container.
+ && find /etc/systemd/system /lib/systemd/system \
+      -path '*getty*' -prune -o -name '*.wants' -prune -o -type f -print \
+      >/dev/null 2>&1 || true \
+ && ssh-keygen -A \
+ && install -d -m 0755 /run/sshd
+
+COPY --from=builder /src/mayfly-agent/target/release/mayfly-agent   /usr/local/bin/mayfly-agent
+COPY --from=builder /src/mayfly-helper/target/release/mayfly-helper /usr/local/sbin/mayfly-helper
+
+# Reuse real deploy assets.
+COPY mayfly-helper/deploy/sshd/90-mayfly.conf /opt/mayfly/90-mayfly.conf
+COPY mayfly-agent/deploy/systemd/mayfly-agent.service   /etc/systemd/system/mayfly-agent.service
+COPY mayfly-helper/deploy/systemd/mayfly-helper.service /etc/systemd/system/mayfly-helper.service
+
+# TEST-ONLY integration CA (010F, R-INT-1): the agent pins this CA via
+# tls_ca_path so it VERIFIES the server's certificate (no allow_insecure_tls).
+COPY mayfly-integration/fixtures/tls/ca.crt /opt/mayfly/integration-ca.crt
+
+# Integration provisioning + drop-ins.
+COPY mayfly-integration/docker/managed-host/provision-host.sh /usr/local/bin/provision-host.sh
+COPY mayfly-integration/docker/managed-host/helper-ping.py    /usr/local/bin/helper-ping.py
+COPY mayfly-integration/docker/managed-host/healthcheck.sh    /usr/local/bin/healthcheck.sh
+COPY mayfly-integration/docker/managed-host/systemd-init-wrapper.sh /usr/local/bin/systemd-init-wrapper.sh
+COPY mayfly-integration/docker/managed-host/systemd/mayfly-provision.service /etc/systemd/system/mayfly-provision.service
+COPY mayfly-integration/docker/managed-host/systemd/mayfly-agent-integration.conf  /etc/systemd/system/mayfly-agent.service.d/10-integration.conf
+COPY mayfly-integration/docker/managed-host/systemd/mayfly-helper-integration.conf /etc/systemd/system/mayfly-helper.service.d/10-integration.conf
+
+RUN chmod 0755 /usr/local/bin/provision-host.sh /usr/local/bin/helper-ping.py \
+               /usr/local/bin/healthcheck.sh /usr/local/bin/systemd-init-wrapper.sh \
+ # Enable units by symlink (systemctl enable cannot run at build time).
+ && mkdir -p /etc/systemd/system/multi-user.target.wants \
+ && ln -sf /etc/systemd/system/mayfly-provision.service /etc/systemd/system/multi-user.target.wants/mayfly-provision.service \
+ && ln -sf /etc/systemd/system/mayfly-helper.service    /etc/systemd/system/multi-user.target.wants/mayfly-helper.service \
+ && ln -sf /etc/systemd/system/mayfly-agent.service     /etc/systemd/system/multi-user.target.wants/mayfly-agent.service \
+ && ln -sf /lib/systemd/system/ssh.service              /etc/systemd/system/multi-user.target.wants/ssh.service
+
+STOPSIGNAL SIGRTMIN+3
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/systemd-init-wrapper.sh"]
