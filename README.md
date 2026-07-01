@@ -252,10 +252,11 @@ profile stays low-privilege.
 
 | Service | Image | Role |
 |---|---|---|
-| `mayfly-server` | `mayfly-integration/docker/server/Dockerfile` | control plane; renders `config.yaml`, auto-bootstraps a CA, self-signs dev TLS, serves HTTPS `:8443` (published to `127.0.0.1:8443`) |
+| `mayfly-server` | `mayfly-integration/docker/server/Dockerfile` | control plane; renders `config.yaml` (GitHub + Keycloak providers), auto-bootstraps a CA, self-signs dev TLS, serves HTTPS `:8443` (published to `127.0.0.1:8443`) |
 | `mock-github` | `mayfly-integration/docker/mock-github/Dockerfile` | deterministic Device-Flow/REST GitHub stand-in (`:8080`, stdlib only) |
+| `mock-keycloak` | `mayfly-integration/docker/mock-keycloak/Dockerfile` | deterministic Keycloak/OIDC stand-in (014B): discovery + JWKS + device grant + **RS256-signed** JWTs the server verifies (`:8080`, PyJWT+cryptography) |
 | `managed-host` | `mayfly-integration/docker/managed-host/Dockerfile{,.systemd}` | real `sshd` + root `mayfly-helper` + unprivileged `mayfly-agent`, co-located |
-| `test-runner` | `mayfly-integration/docker/test-runner/Dockerfile` | curl/jq/ssh toolbox; idle, exec'd into by the tests |
+| `test-runner` | `mayfly-integration/docker/test-runner/Dockerfile` | curl/jq/ssh toolbox **+ the real `mayfly` CLI** (014B); idle, exec'd into by the tests |
 
 ## Filesystem layout (managed-host, ADR-0014 §11)
 

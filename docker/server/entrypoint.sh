@@ -17,6 +17,11 @@ GH_CLIENT_ID="${MAYFLY_GITHUB__CLIENT_ID:-Iv1.integration0test}"
 GH_CLIENT_SECRET="${MAYFLY_GITHUB__CLIENT_SECRET:-integration-test-client-secret}"
 GH_DEVICE_URL="${MAYFLY_GITHUB__DEVICE_BASE_URL:-http://mock-github:8080}"
 GH_API_URL="${MAYFLY_GITHUB__API_BASE_URL:-http://mock-github:8080}"
+# Keycloak provider (014B): rendered only when KEYCLOAK_ISSUER_URL is set, so
+# GitHub-only runs (010–013) keep their exact config. Non-MAYFLY-prefixed to
+# avoid the server's MAYFLY_* config-key scan.
+KEYCLOAK_ISSUER_URL="${KEYCLOAK_ISSUER_URL:-}"
+KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-mayfly}"
 
 mkdir -p "${DATA_DIR}/ca"
 
@@ -61,6 +66,22 @@ access:
   allowed_orgs: []
   allowed_teams: []
 EOF
+
+# Keycloak provider (014B): appended only when an issuer URL is configured, so
+# the GitHub-only default (010–013) is byte-identical when it is absent. Top-level
+# keys, so append order is irrelevant. `audience` is omitted (not enforced), and
+# the same integration user is authorized via `access.allowed_users` above.
+if [ -n "${KEYCLOAK_ISSUER_URL}" ]; then
+  cat >> "${CONFIG_FILE}" <<EOF
+default_provider: github
+keycloak:
+  issuer_url: "${KEYCLOAK_ISSUER_URL}"
+  client_id: "${KEYCLOAK_CLIENT_ID}"
+  scopes: "openid profile email"
+  clock_skew_seconds: 60
+EOF
+  echo "{\"svc\":\"mayfly-server\",\"msg\":\"keycloak provider enabled\",\"issuer\":\"${KEYCLOAK_ISSUER_URL}\"}"
+fi
 
 cd "${DATA_DIR}"
 echo "{\"svc\":\"mayfly-server\",\"msg\":\"starting\",\"config\":\"${CONFIG_FILE}\"}"

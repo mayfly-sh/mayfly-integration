@@ -10,7 +10,7 @@
 #     mayfly-server/        <- sibling (built into the server image)
 #     mayfly-agent/         <- sibling (built into the managed-host image)
 #     mayfly-helper/        <- sibling (built + deploy assets reused)
-#     mayfly-cli/           <- sibling (optional; not exercised today)
+#     mayfly-cli/           <- sibling (built into the test-runner image, 014B)
 #
 # This is build-time coupling only: integration depends on the crates; no crate
 # depends on integration (ADR-0026). Two modes:
@@ -36,9 +36,9 @@ WORKSPACE_ROOT="$(cd "$INTEGRATION_DIR/.." && pwd)"
 export WORKSPACE_ROOT
 
 # Crates required to BUILD the images (server image needs server; managed-host
-# image needs agent + helper). The CLI is not exercised by the harness today but
-# is cloned in ci mode so the workspace is complete + future-proof.
-BUILD_CRATES=(mayfly-server mayfly-agent mayfly-helper)
+# image needs agent + helper; test-runner image needs the CLI as of 014B, so the
+# validation suite can drive the real `mayfly` binary against the live platform).
+BUILD_CRATES=(mayfly-server mayfly-agent mayfly-helper mayfly-cli)
 ALL_CRATES=(mayfly-server mayfly-agent mayfly-helper mayfly-cli)
 
 # Default repo URLs (HTTPS so CI clones without SSH keys; override for SSH/forks).

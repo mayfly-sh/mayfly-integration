@@ -19,14 +19,31 @@ workspace once per session (`./scripts/workspace.sh dev`), then:
 
 | Command | Profile | Proves |
 |---|---|---|
+| `./tests/validate.sh` | CI | **canonical 014B entry**: workspace → build once → `run.sh` (infra + e2e + failures) → `cli.sh` (every CLI command, both providers) |
 | `MAYFLY_SKIP_BUILD=1 ./tests/run.sh` | CI | 11 phases: 010B infra + 010C happy-path e2e + 010D failure injection |
+| `MAYFLY_SKIP_BUILD=1 ./tests/cli.sh` | CI | **014B**: every `mayfly` command vs the live platform (GitHub + Keycloak), incl. renewal→reconnect & CA rotation→reconnect |
 | `./tests/e2e.sh` | CI | the complete happy path only (self-managed bring-up + `down -v`); 16 assertions |
 | `./tests/failures.sh` | CI | failure injection & lifecycle (D1–D6), fail-closed/rollback |
 | `./tests/run-systemd.sh` | systemd | real PID-1 systemd units (71) + installer validation (28) |
 | `./tests/security-checks.sh` | none | static: no test hooks / insecure defaults / elevated caps on the ship path |
 
 Useful env: `MAYFLY_SKIP_BUILD=1` (reuse built images), `MAYFLY_KEEP_UP=1`
-(leave the stack up after `e2e.sh`), `MAYFLY_PROFILE=systemd`.
+(leave the stack up after `e2e.sh`/`cli.sh`), `MAYFLY_PROFILE=systemd`,
+`MAYFLY_WORKSPACE_MODE=dev|ci` (how `validate.sh` assembles siblings).
+
+### The CLI-in-the-loop suite (014B)
+
+`tests/cli.sh` builds the **real `mayfly` CLI** into the `test-runner` image and
+drives it against the live platform — this is the assembled-system counterpart to
+the crates' own unit tests. It exercises: `version`, `login`/`logout`/`whoami`,
+`auth status/providers/accounts/use/rename`, `cert issue/inspect/renew/cache/
+remove`, `ssh` (dry-run/real/no-cache/reuse/`-vvv`/`-o` passthrough), `machine`
+list/show/status/disable/enable/rotate-identity/delete, `ca` list/show/stats/
+current/fingerprint/create/rotate/export/retire/delete, `health`/`status`/
+`metrics`/`audit`/`events`/`doctor`, and `rollout` status/…/history — for **both**
+the GitHub and the RS256 **Keycloak** provider (`mock-keycloak`), plus the
+renewal→SSH-reconnect and CA-rotation→SSH-reconnect legs. Results land in
+`artifacts/cli-summary.json`.
 
 ## Image builds need the crate source
 

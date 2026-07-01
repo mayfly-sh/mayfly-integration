@@ -22,7 +22,9 @@ PROTOCOL_VERSION=1
 MAYFLY_SERVER_REF=411e555b465197bb6d7eff2926404a8b853a71f4
 MAYFLY_AGENT_REF=14d70f0e7434a2a667e8c4ebd41028ccfef962ca
 MAYFLY_HELPER_REF=2a8cd91f8a110458cc5aa736342b5b83a6f12faf
-# mayfly-cli is not exercised by the harness today; pinned for a complete workspace.
+# mayfly-cli is now a first-class part of validation (014B): built into the
+# test-runner image and exercised end-to-end by tests/cli.sh (every command
+# group, both providers). Pin it like the other crates.
 MAYFLY_CLI_REF=839050622d60962f4a12c2420ae326440eabefb6
 
 # Golden-vector provenance (canonical lives in the shared brain, .cursor/contracts/golden).

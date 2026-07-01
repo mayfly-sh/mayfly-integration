@@ -35,6 +35,35 @@ services:
       retries: 20
       start_period: 5s
 
+  # Deterministic Keycloak/OIDC stand-in (014B): OIDC discovery + JWKS + device
+  # grant + RS256-signed access tokens the server verifies. Lets the assembled
+  # platform exercise the Keycloak provider (`mayfly login keycloak`, issuance,
+  # whoami) end to end. Only the IdP is mocked; the server is the real binary.
+  mock-keycloak:
+    image: mayfly-integration/mock-keycloak:dev
+    build:
+      context: ..
+      dockerfile: mayfly-integration/docker/mock-keycloak/Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+    environment:
+      # Issuer MUST equal the server's keycloak.issuer_url (below): discovery
+      # `issuer` == token `iss`. Realm derived from the trailing /realms/<realm>.
+      MOCK_KEYCLOAK_ISSUER: ${MAYFLY_KEYCLOAK_ISSUER:-http://mock-keycloak:8080/realms/mayfly}
+      # The authorized principal — kept equal to the integration user so the
+      # server's deny-by-default allowlist admits the Keycloak identity too.
+      MOCK_KEYCLOAK_USER: ${MAYFLY_INTEGRATION_USER:-integration-bot}
+    networks:
+      mayfly-net:
+        aliases: [mock-keycloak]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "/app/healthcheck.py"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
   mayfly-server:
     image: mayfly-integration/server:dev
     build:
@@ -59,6 +88,12 @@ services:
       # allowlist by the entrypoint). NOT MAYFLY_-prefixed: the server scans every
       # MAYFLY_* var as a config key, so a non-config name avoids a parse error.
       INTEGRATION_USER: ${MAYFLY_INTEGRATION_USER:-integration-bot}
+      # Keycloak provider (014B). NON-MAYFLY-prefixed for the same reason as
+      # INTEGRATION_USER; the entrypoint renders these into the config's
+      # `keycloak:` section (present => provider registered). Empty => GitHub-only
+      # (backward compatible with 010–013 runs).
+      KEYCLOAK_ISSUER_URL: ${MAYFLY_KEYCLOAK_ISSUER:-http://mock-keycloak:8080/realms/mayfly}
+      KEYCLOAK_CLIENT_ID: ${MAYFLY_KEYCLOAK_CLIENT_ID:-mayfly}
       # Secrets (TEST ONLY) consumed by the server at startup.
       CA_STORAGE_PASSPHRASE: ${CA_STORAGE_PASSPHRASE:-integration-test-ca-storage-passphrase}
       BUNDLE_SIGNING_KEY: ${BUNDLE_SIGNING_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEY=}
@@ -72,6 +107,8 @@ services:
       - "127.0.0.1:8443:8443"
     depends_on:
       mock-github:
+        condition: service_healthy
+      mock-keycloak:
         condition: service_healthy
     restart: unless-stopped
     security_opt:

@@ -144,6 +144,32 @@ jobs:
           path: artifacts/
           if-no-files-found: ignore
 
+  # ---- CLI-in-the-loop validation (014B): every command vs the live platform -
+  # Builds the real `mayfly` CLI into the test-runner image and drives every
+  # supported command group against the assembled system, for BOTH providers
+  # (GitHub + the RS256 mock-keycloak). Complements `integration` (which drives
+  # the server via curl) by validating the CLI, config, credential store, cert
+  # cache, and SSH handoff end to end.
+  cli-validation:
+    name: cli validation (014B)
+    needs: [cross-repo-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: assemble superproject (clone pinned siblings, incl. mayfly-cli)
+        run: ./scripts/workspace.sh ci
+      - name: bootstrap (.env + build-context sync)
+        run: ./scripts/bootstrap.sh
+      - name: run CLI-in-the-loop suite (both providers)
+        run: ./tests/cli.sh
+      - name: collect artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-validation-artifacts
+          path: artifacts/
+          if-no-files-found: ignore
+
   # ---- systemd fidelity profile: real PID-1 systemd + installer validation ---
   systemd:
     name: systemd fidelity + install
@@ -254,7 +280,7 @@ jobs:
   ci-complete:
     name: ci-complete
     if: always()
-    needs: [cross-repo-build, golden-parity, security-checks, integration, systemd, compose-validate, musl, compatibility]
+    needs: [cross-repo-build, golden-parity, security-checks, integration, cli-validation, systemd, compose-validate, musl, compatibility]
     runs-on: ubuntu-latest
     steps:
       - name: fail if any upstream job failed

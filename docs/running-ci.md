@@ -13,6 +13,7 @@ runs every cross-repository gate.
 | `golden-parity` (optional) | cross-repo vendored-vector parity — only when `MAYFLY_BRAIN_REPO` is set (the canonical vectors live in the shared `.cursor` brain, which is not a repo here; otherwise skipped — see R-INT-7) |
 | `security-checks` | builds the shipped binaries + runs `tests/security-checks.sh` (no test hooks / insecure defaults / elevated caps on the ship path) |
 | `integration` | `tests/run.sh` — CI profile, 11 phases (infra + e2e + failures); uploads `artifacts/` |
+| `cli-validation` (014B) | `tests/cli.sh` — builds the real `mayfly` CLI into the test-runner and drives every command group vs the live platform for **both** providers (GitHub + RS256 `mock-keycloak`); uploads `artifacts/` |
 | `systemd` | `tests/run-systemd.sh` — real PID-1 systemd (71) + installer (28); uploads `artifacts/` |
 | `compose-validate` | `docker compose config -q` for both profiles (fast, no stack, no crates) |
 | `musl` (matrix: x86_64/aarch64) | `cross` static builds of agent + helper; asserts statically linked; uploads binaries |
