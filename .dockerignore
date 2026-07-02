@@ -2,9 +2,13 @@
 #
 # The build context for every image is the SUPERPROJECT ROOT (`context: ..`) —
 # the parent directory that holds this repo plus the sibling crate repos
-# (mayfly-server / mayfly-agent / mayfly-helper). `scripts/workspace.sh` copies
-# this file to that context root (`../.dockerignore`) in both dev and CI modes,
-# so it governs the assembled build context, not just this repo.
+# (mayfly-server / mayfly-agent / mayfly-helper / mayfly-cli). `scripts/workspace.sh`
+# copies this file to that context root (`../.dockerignore`) in both dev and CI
+# modes, so it governs the assembled build context, not just this repo.
+#
+# NOTE (014B): mayfly-cli MUST NOT be excluded — the test-runner image builds the
+# real `mayfly` CLI from source (`COPY mayfly-cli/ ...`). `**/target` + `**/.git`
+# below already keep the Go/Rust build output and VCS metadata out of the context.
 #
 # Originally lived at the (un-versioned) workspace root; owned by mayfly-integration
 # as of milestone 014A (ADR-0026).
@@ -12,7 +16,6 @@
 **/.git
 .git
 .cursor
-mayfly-cli
 mayfly-integration/artifacts
 **/.mayfly
 **/*.db

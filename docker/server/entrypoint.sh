@@ -22,6 +22,13 @@ GH_API_URL="${MAYFLY_GITHUB__API_BASE_URL:-http://mock-github:8080}"
 # avoid the server's MAYFLY_* config-key scan.
 KEYCLOAK_ISSUER_URL="${KEYCLOAK_ISSUER_URL:-}"
 KEYCLOAK_CLIENT_ID="${KEYCLOAK_CLIENT_ID:-mayfly}"
+# Base CA-bundle poll cadence the server ADVERTISES to agents at enrollment
+# (bundle.sync_interval_seconds; the agent's runtime sync interval comes from this
+# enrollment response, NOT from any agent-side env). Kept small for the integration
+# env so fleet convergence — including CA-rotation → reconnect — happens in seconds
+# instead of the 300s production default. Non-MAYFLY-prefixed to avoid the server's
+# MAYFLY_* config-key scan. Override via MAYFLY_BUNDLE_SYNC_INTERVAL_SECONDS.
+BUNDLE_SYNC_INTERVAL_SECONDS="${BUNDLE_SYNC_INTERVAL_SECONDS:-5}"
 
 mkdir -p "${DATA_DIR}/ca"
 
@@ -57,7 +64,7 @@ ca:
   auto_load: true
   passphrase_env: "CA_STORAGE_PASSPHRASE"
 bundle:
-  sync_interval_seconds: 300
+  sync_interval_seconds: ${BUNDLE_SYNC_INTERVAL_SECONDS}
   jitter_percent: 10
   ttl_seconds: 3600
   signing_key_env: "BUNDLE_SIGNING_KEY"

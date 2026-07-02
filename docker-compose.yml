@@ -94,6 +94,12 @@ services:
       # (backward compatible with 010–013 runs).
       KEYCLOAK_ISSUER_URL: ${MAYFLY_KEYCLOAK_ISSUER:-http://mock-keycloak:8080/realms/mayfly}
       KEYCLOAK_CLIENT_ID: ${MAYFLY_KEYCLOAK_CLIENT_ID:-mayfly}
+      # Base CA-bundle poll cadence advertised to agents at enrollment. The agent's
+      # runtime sync interval is dictated by this enrollment response (NOT by any
+      # agent-side env), so this is the ONLY effective lever for fleet convergence
+      # speed. Kept low so CA-rotation → reconnect converges in seconds. NON-MAYFLY-
+      # prefixed (rendered into bundle.sync_interval_seconds by the entrypoint).
+      BUNDLE_SYNC_INTERVAL_SECONDS: ${MAYFLY_BUNDLE_SYNC_INTERVAL_SECONDS:-5}
       # Secrets (TEST ONLY) consumed by the server at startup.
       CA_STORAGE_PASSPHRASE: ${CA_STORAGE_PASSPHRASE:-integration-test-ca-storage-passphrase}
       BUNDLE_SIGNING_KEY: ${BUNDLE_SIGNING_KEY:-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEY=}
@@ -136,6 +142,11 @@ services:
       # retries (stays alive). The 010C e2e mints a REAL token and injects it here
       # via the shell at `up -d managed-host` time, so the agent enrolls for real.
       MAYFLY_AGENT_ENROLLMENT_TOKEN: ${MAYFLY_AGENT_ENROLLMENT_TOKEN:-mf_enroll_integration_test_0123456789abcdef}
+      # NOTE: these agent-side interval envs are ADVISORY ONLY. The agent's
+      # effective heartbeat/sync cadence is dictated by the server's enrollment
+      # response (see mayfly-server bundle.sync_interval_seconds / the server's
+      # heartbeat default), so the real convergence-speed lever is
+      # BUNDLE_SYNC_INTERVAL_SECONDS on the mayfly-server service above.
       MAYFLY_AGENT_HEARTBEAT_INTERVAL: ${MAYFLY_AGENT_HEARTBEAT_INTERVAL:-2}
       MAYFLY_AGENT_SYNC_INTERVAL: ${MAYFLY_AGENT_SYNC_INTERVAL:-2}
       # 010F (R-INT-1): TLS verification is ON. The agent pins the test CA

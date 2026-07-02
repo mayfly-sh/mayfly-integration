@@ -19,6 +19,11 @@ INTEGRATION_VERSION=0.1.0
 PROTOCOL_VERSION=1
 
 # Validated crate revisions (git SHAs on `main`, captured 2026-07-01).
+# PROVEN TOGETHER: 014B P0 four-repository platform validation passed GREEN locally
+# on 2026-07-02 via `tests/validate.sh` (dev mode, profile=ci): all four crates
+# built from source, all 5 images built, both compose profiles config-valid, suite
+# 10/10 (e2e 31/31, failures 30/30), CLI-in-the-loop 66/66 (GitHub + Keycloak),
+# clean teardown. See analysis/release/2026-07-02-014b-p0-final-gate-validation.md.
 MAYFLY_SERVER_REF=411e555b465197bb6d7eff2926404a8b853a71f4
 MAYFLY_AGENT_REF=14d70f0e7434a2a667e8c4ebd41028ccfef962ca
 MAYFLY_HELPER_REF=2a8cd91f8a110458cc5aa736342b5b83a6f12faf

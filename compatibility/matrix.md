@@ -20,13 +20,22 @@
 
 ## Validated combinations
 
-| integration | protocol | mayfly-server | mayfly-agent | mayfly-helper | mayfly-cli | e2e | systemd+install | failures | security | musl | date |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| 0.1.0 | v1 | `411e555` | `14d70f0` | `2a8cd91` | `8390506` (not exercised) | ✓ 010C | ✓ 010E (71+28) | ✓ 010D | ✓ 010F | ✓ x86_64/aarch64 | 2026-07-01 |
+| integration | protocol | mayfly-server | mayfly-agent | mayfly-helper | mayfly-cli | e2e | systemd+install | failures | security | musl | cli-in-loop | date |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.1.0 | v1 | `411e555` | `14d70f0` | `2a8cd91` | `8390506` (not exercised) | ✓ 010C | ✓ 010E (71+28) | ✓ 010D | ✓ 010F | ✓ x86_64/aarch64 | — | 2026-07-01 |
+| 0.1.0 | v1 | `411e555` | `14d70f0` | `2a8cd91` | `8390506` **built+exercised** | ✓ 31/31 | (not in `validate.sh`) | ✓ 30/30 | (not in `validate.sh`) | (host arch) | ✓ 66/66 (GitHub+Keycloak) | 2026-07-02 |
 
-Legend: ✓ = green in the milestone noted; SHAs are `main` HEADs (no tagged crate
-releases yet). Full SHAs are in `versions.lock`. "not exercised" = the CLI is
-cloned for a complete workspace but no image/test consumes it today.
+Legend: ✓ = green in the milestone/run noted; SHAs are `main` HEADs (no tagged crate
+releases yet). Full SHAs are in `versions.lock`.
+
+The **2026-07-02** row is the **014B P0 final local gate**: `tests/validate.sh` (dev
+mode, profile=ci) built all four crates from source into all 5 images and ran the
+CLI-in-the-loop suite (the real `mayfly` binary) against the live platform for both
+providers, including the renewal→reconnect and CA-rotation→reconnect legs. The
+`systemd+install`, `security`, and `musl` gates are owned by the platform-CI outer
+loop (`.github/workflows/ci.yml`), not by `validate.sh`, so they carry over from the
+2026-07-01 row (unchanged crate SHAs). Report:
+`analysis/release/2026-07-02-014b-p0-final-gate-validation.md`.
 
 ## Notes & forward plan
 
