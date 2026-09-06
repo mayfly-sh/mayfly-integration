@@ -1,0 +1,11 @@
+{
+  "description": "A hermetic, deterministic Docker environment that runs the whole Mayfly platform — server, agent, helper, and a GitHub stand-in — on one isolated network, covering integration, acceptance, chaos, and performance testing plus the platform's CI pipeline.",
+  "projectType": "Integration & CI Environment",
+  "stack": ["Docker Compose", "TLS", "Chaos Testing"],
+  "highlights": [
+    "One-way dependency direction — this repo consumes the crate repositories (server, agent, helper, CLI); no crate depends back on it",
+    "Proves the happy path, failure behavior, and a real-systemd production deployment profile, including real TLS chain verification with a pinned CA",
+    "All base images are @sha256 digest-pinned, with a version-compatibility matrix validating tested crate revision combinations",
+    "A dedicated security-checks suite statically asserts no test hooks or insecure defaults ever reach the ship path"
+  ]
+}
